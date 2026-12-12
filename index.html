@@ -1254,6 +1254,14 @@ body.multi-select-mode .undo-btn{
       <div id="kadaiStep2" style="display:none;">
         <div id="kadaiPreviewMsg" style="font-size:13px;color:#888;margin-bottom:12px;"></div>
         <div id="kadaiPreviewList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px;"></div>
+        <div id="kadaiRefineBox" style="margin-bottom:14px;background:#EDEAF9;border:1.5px solid #AFA9EC;border-radius:10px;padding:10px 12px;">
+          <div style="font-size:13px;font-weight:700;color:#534AB7;margin-bottom:6px;">💬 AIに相談して調整</div>
+          <div style="font-size:12px;color:#666;margin-bottom:8px;line-height:1.6;">「この日じゃなくてこっちにしたい」など、変えたいことを入力してください。他のカードはできるだけそのままにして、直します。</div>
+          <textarea id="kadaiRefineInput" rows="2" placeholder="例：12/17は避けたい／12/19の分を12/20に移して／夜より午後を増やして" style="width:100%;border:1.5px solid #AFA9EC;border-radius:8px;padding:8px 10px;font-size:15px;font-family:inherit;background:white;resize:vertical;"></textarea>
+          <div id="kadaiRefineLog" style="font-size:11px;color:#888;margin-top:6px;line-height:1.6;white-space:pre-line;"></div>
+          <div id="kadaiRefineErr" style="color:#e24b4a;font-size:12px;min-height:16px;margin-top:4px;"></div>
+          <button id="kadaiRefineBtn" onclick="kadaiRefine()" style="width:100%;background:#534AB7;border:none;color:white;border-radius:9999px;padding:9px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-top:4px;">この内容で調整する ✨</button>
+        </div>
         <div class="modal-actions">
           <button onclick="kadaiBack()" style="flex:1;background:white;border:2px solid #ccc;color:#888;border-radius:9999px;padding:10px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;">戻る</button>
           <button onclick="kadaiConfirm()" style="flex:2;background:#534AB7;border:none;color:white;border-radius:9999px;padding:10px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;">カレンダーに追加</button>
@@ -7119,6 +7127,7 @@ function extractAiText(data) {
 
 // ===== 課題学習モーダル =====
 let kadaiPendingCards = []; // 確定前の分配結果
+let kadaiRefineCtx = null;  // AIに相談して調整するための状態（最初のプロンプト・要望の履歴・連番ベースのカード）
 
 function openKadaiModal() {
   const today = getTodayJST();
@@ -7128,6 +7137,7 @@ function openKadaiModal() {
   document.getElementById('kadaiDueDate').value = fmt(due);
   document.getElementById('kadaiShortName').value = '';
   document.getElementById('kadaiStartPage').value = '';
+  kadaiRefineCtx = null; kadaiResetRefineUI();
   document.getElementById('kadaiSkipPages').value = '';
   document.getElementById('kadaiSkipOption').style.display = 'none';
   document.getElementById('kadaiSkipToggle').textContent = '▶ やらないページあり（任意）';
@@ -8194,6 +8204,85 @@ function kadaiBack() {
   document.getElementById('kadaiStep1').style.display = '';
   document.getElementById('kadaiStep2').style.display = 'none';
   kadaiPendingCards = [];
+  kadaiRefineCtx = null;
+  kadaiResetRefineUI();
+}
+function kadaiResetRefineUI() {
+  const i = document.getElementById('kadaiRefineInput'); if (i) i.value = '';
+  const l = document.getElementById('kadaiRefineLog');   if (l) l.textContent = '';
+  const e = document.getElementById('kadaiRefineErr');   if (e) e.textContent = '';
+}
+// 「a-b」「a」形式のカード群の合計ページ数
+function kadaiCountPages(cards) {
+  let n = 0;
+  cards.forEach(c => {
+    const m = String(c.pages || '').trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+    if (m) { const a = parseInt(m[1]), b = m[2] ? parseInt(m[2]) : a; n += Math.max(0, b - a + 1); }
+  });
+  return n;
+}
+function kadaiParseJson(text) {
+  try {
+    const cleaned = (text || '').replace(/```json\s*/gi, '').replace(/```\s*/g, '').trim();
+    const m = cleaned.match(/\{[\s\S]*\}/);
+    return m ? JSON.parse(m[0]) : null;
+  } catch (e) { return null; }
+}
+// プレビューの結果に対して、AIに相談して調整する
+async function kadaiRefine() {
+  const ctx = kadaiRefineCtx;
+  const errEl = document.getElementById('kadaiRefineErr');
+  if (!ctx) { errEl.textContent = '先に「AIで分配する」を実行してください'; return; }
+  const inp = document.getElementById('kadaiRefineInput');
+  const txt = inp.value.trim();
+  errEl.textContent = '';
+  if (!txt) { errEl.textContent = '変更したい内容を入力してください'; return; }
+  const btn = document.getElementById('kadaiRefineBtn');
+  btn.disabled = true; btn.textContent = 'AIが調整中…';
+  try {
+    const instructions = ctx.instructions.concat([txt]);
+    const current = JSON.stringify({
+      summary: ctx.summary || '',
+      cards: ctx.workCards.map(c => ({ date: c.date, slot: c.slot, pages: c.pages, note: c.note || '' }))
+    });
+    const followUp =
+      '上の分配結果（あなたが出力したJSON）に対して、変更の要望があります。\n\n' +
+      '【変更の要望（すべて守ること）】\n' + instructions.map((t, i) => (i + 1) + '. ' + t).join('\n') + '\n\n' +
+      '【守ること】\n' +
+      '・要望に関係するカードだけを変更し、他のカードはできるだけそのまま維持する。\n' +
+      '・総ページ（連番）は全部配分する。抜け・重複は不可。日付順に並べたとき、pagesの連番が昇順になるように振り直すこと。\n' +
+      '・最初に示したスロットルール・終日外出日・講習日・塾がない期間などのルールは、すべて守ること。要望がルールに反する場合は、守れる範囲でもっとも近い案にして、summaryにその旨を書くこと。\n' +
+      '・summaryには、今回どこをどう変えたかを1〜2行で書くこと。\n' +
+      '【出力形式・最重要】出力の1文字目は「{」。説明文・コードブロックは書かず、最初と同じJSON形式のみで返す。';
+    const res = await fetch('https://kota-ai-proxy.nacchukkim.workers.dev', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-5-5',
+        max_tokens: 8000,
+        messages: [
+          { role: 'user', content: ctx.prompt },
+          { role: 'assistant', content: current },
+          { role: 'user', content: followUp }
+        ]
+      })
+    });
+    const data = await res.json();
+    const parsed = kadaiParseJson(extractAiText(data));
+    if (!parsed || !parsed.cards || parsed.cards.length === 0) {
+      errEl.textContent = data.stop_reason === 'max_tokens' ? 'トークン上限に達しました。もう一度お試しください。' : 'AIの応答を解析できませんでした。もう一度お試しください。';
+      return;
+    }
+    ctx.instructions = instructions;
+    ctx.renderParsed(parsed);
+    inp.value = '';
+    document.getElementById('kadaiRefineLog').textContent = '調整した内容：\n' + instructions.map((t, i) => (i + 1) + '. ' + t).join('\n');
+  } catch (e) {
+    console.error('[kadai refine] error:', e);
+    errEl.textContent = '通信エラー: ' + (e && e.message ? e.message : '');
+  } finally {
+    btn.disabled = false; btn.textContent = 'この内容で調整する ✨';
+  }
 }
 
 async function runKadaiDistribute() {
@@ -8473,7 +8562,10 @@ async function runKadaiDistribute() {
       return;
     }
 
+    const renderParsed = (parsed) => {
     // 終日外出日をフィルタリング
+    const SLOT_ORDER = { am:0, pm:1, night:2 };
+    parsed.cards.sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : (SLOT_ORDER[x.slot]||0) - (SLOT_ORDER[y.slot]||0)));
     const preFiltered = parsed.cards.filter(c => !kadaiBlockedDays.has(c.date));
 
     // 講習日は1日合計2ページまで（複数スロットにまたがった場合も合計で制限）
@@ -8496,19 +8588,25 @@ async function runKadaiDistribute() {
       }
       filteredCards.push(c);
     }
+    // 調整相談用：連番ベース（実ページ番号に変換する前）のカードを保持
+    const workCards = filteredCards.map(c => ({ date: c.date, slot: c.slot, pages: c.pages, note: c.note || '' }));
+    kadaiRefineCtx.workCards = workCards;
+    kadaiRefineCtx.summary = parsed.summary || '';
     // やらないページがある場合、連番 → 実ページ番号（飛び番）に変換
     if (hasSkip) {
       filteredCards.forEach(c => { if (c.pages) c.pages = kadaiVirtualToActual(c.pages, actualPagesList); });
     }
-    kadaiPendingCards = filteredCards.map(c => ({
+    kadaiPendingCards = filteredCards.map((c, i) => ({
       date: c.date, slot: c.slot, pages: c.pages,
-      subject, bookName, shortName, note: 'p.' + c.pages
+      subject, bookName, shortName, note: 'p.' + c.pages, _ref: workCards[i]
     }));
+    const gotPages = kadaiCountPages(workCards);
 
     const SLOT_JP = { pm:'午後', night:'夜', am:'午前' };
     const previewMsg = document.getElementById('kadaiPreviewMsg');
     previewMsg.innerHTML = '<strong>' + bookName + '（' + (hasSkip ? effPages + 'P／全' + pages + 'P中' : pages + 'P') + '）</strong>を ' +
-      parsed.cards.length + ' 回に分けて配置します。<br>' +
+      kadaiPendingCards.length + ' 回に分けて配置します。<br>' +
+      (gotPages !== effPages ? '<span style="color:#e24b4a">⚠ ページの合計が合いません（' + gotPages + '／' + effPages + 'P）。下の「AIに相談して調整」で直せます。</span><br>' : '') +
       (hasJukuOff ? '<span style="color:#534AB7">塾なし期間：' + jukuOffStartStr + '〜' + jukuOffEndStr + '（月・水の午後/夜も使用）を考慮</span><br>' : '') +
       (hasSkip ? '<span style="color:#534AB7">やらないページ：' + skipPagesList.length + 'P（' + skipPagesList.reduce((acc, pg) => { const l = acc[acc.length-1]; if (l && pg === l[1] + 1) l[1] = pg; else acc.push([pg, pg]); return acc; }, []).map(r => r[0] === r[1] ? r[0] : r[0] + '-' + r[1]).join(', ') + '）を除外して計算</span><br>' : '') +
       '<span style="color:#888">' + (parsed.summary || '') + '</span>';
@@ -8532,6 +8630,10 @@ async function runKadaiDistribute() {
 
     document.getElementById('kadaiStep1').style.display = 'none';
     document.getElementById('kadaiStep2').style.display = '';
+    };
+    kadaiRefineCtx = { prompt, instructions: [], workCards: [], summary: '', renderParsed };
+    kadaiResetRefineUI();
+    renderParsed(parsed);
   } catch(e) {
     console.error('[kadai] catch error:', e, e?.message, e?.stack);
     const msg = e?.message ? '通信エラー: ' + e.message : '通信エラーが発生しました。';
@@ -8541,6 +8643,8 @@ async function runKadaiDistribute() {
 }
 
 function kadaiRemoveCard(idx) {
+  const removed = kadaiPendingCards[idx];
+  if (removed && removed._ref && kadaiRefineCtx) kadaiRefineCtx.workCards = kadaiRefineCtx.workCards.filter(w => w !== removed._ref);
   kadaiPendingCards.splice(idx, 1);
   const DAY_JP2 = ['日','月','火','水','木','金','土'];
   const SLOT_JP2 = { pm:'午後', night:'夜', am:'午前' };
