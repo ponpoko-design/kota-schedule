@@ -1140,11 +1140,11 @@ body.multi-select-mode .undo-btn{
         <div style="display:flex;gap:10px;">
           <div class="field" style="flex:2;">
             <label>総ページ数</label>
-            <input type="number" id="kadaiPages" placeholder="例：150" min="1" style="width:100%;border:1.5px solid #ddd;border-radius:8px;padding:10px 12px;font-size:16px;font-family:inherit;">
+            <input type="number" id="kadaiPages" oninput="updateKadaiSkipInfo()" placeholder="例：150" min="1" style="width:100%;border:1.5px solid #ddd;border-radius:8px;padding:10px 12px;font-size:16px;font-family:inherit;">
           </div>
           <div class="field" style="flex:1;">
             <label>開始ページ<span style="font-size:11px;color:#888;font-weight:400;"> 省略時1</span></label>
-            <input type="number" id="kadaiStartPage" placeholder="例：4" min="1" style="width:100%;border:1.5px solid #ddd;border-radius:8px;padding:10px 12px;font-size:16px;font-family:inherit;">
+            <input type="number" id="kadaiStartPage" oninput="updateKadaiSkipInfo()" placeholder="例：4" min="1" style="width:100%;border:1.5px solid #ddd;border-radius:8px;padding:10px 12px;font-size:16px;font-family:inherit;">
           </div>
         </div>
         <div style="display:flex;gap:10px;">
@@ -1199,6 +1199,15 @@ body.multi-select-mode .undo-btn{
             <div style="font-size:12px;color:#666;margin-bottom:8px;">旅行・試合など1日スロットが使えない日をタップして選択してください。</div>
             <div id="kadaiBlockedCal" style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;"></div>
             <div style="font-size:11px;color:#888;margin-top:8px;">選択した日：<span id="kadaiBlockedCount" style="font-weight:700;color:#534AB7;">0日</span></div>
+          </div>
+        </div>
+        <div style="margin-top:8px;">
+          <button onclick="toggleKadaiSkipOption()" id="kadaiSkipToggle" style="background:none;border:none;color:#534AB7;font-size:13px;font-weight:700;cursor:pointer;padding:0;font-family:inherit;">▶ やらないページあり（任意）</button>
+          <div id="kadaiSkipOption" style="display:none;margin-top:10px;background:#EDEAF9;border-radius:8px;padding:12px;border:1.5px solid #AFA9EC;">
+            <div style="font-size:12px;color:#666;margin-bottom:8px;line-height:1.6;">「ここはやらなくていい」と言われたページを入力してください。<br>それらを除いた実質ページ数で計算して分配します。</div>
+            <input type="text" id="kadaiSkipPages" oninput="updateKadaiSkipInfo()" placeholder="例：12-15, 30, 45-47" inputmode="text" style="width:100%;border:1.5px solid #AFA9EC;border-radius:8px;padding:10px 12px;font-size:16px;font-family:inherit;background:white;">
+            <div style="font-size:11px;color:#888;margin-top:6px;">カンマ区切りで、範囲は「12-15」のように入力（全角でもOK）</div>
+            <div id="kadaiSkipInfo" style="font-size:12px;color:#534AB7;font-weight:700;margin-top:6px;min-height:16px;"></div>
           </div>
         </div>
         <div style="margin-top:8px;">
@@ -5889,12 +5898,12 @@ async function runMissedCheck(isPreGnorev, isGnorevWeek, gnorevDow, gnorevThisDo
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: controller.signal,
-      body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 2000, messages: [{ role: 'user', content: missedPrompt }] })
+      body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 4000, messages: [{ role: 'user', content: missedPrompt }] })
     });
     clearTimeout(timeoutId);
     const data = await res.json();
     console.log('[missedCheck] API応答:', data);
-    const replyText = (data.content && data.content[0] && data.content[0].text) ? data.content[0].text : '';
+    const replyText = extractAiText(data);
 
     msgs.removeChild(loadDiv);
     if (btn) btn.remove();
@@ -6332,14 +6341,14 @@ async function runBalanceCheck() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-6',
-        max_tokens: 3000,
+        model: 'claude-sonnet-5-5',
+        max_tokens: 6000,
         messages: [{ role: 'user', content: prompt }]
       })
     });
     const data = await res.json();
     console.log('[balanceCheck] API応答:', data);
-    const replyText = (data.content && data.content[0] && data.content[0].text) ? data.content[0].text : '';
+    const replyText = extractAiText(data);
 
     msgs.removeChild(loadDiv);
 
@@ -6846,10 +6855,10 @@ async function sendRuleChatMessage() {
     var res = await fetch('https://kota-ai-proxy.nacchukkim.workers.dev', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 1500, system: sp, messages: history })
+      body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 4000, system: sp, messages: history })
     });
     var data = await res.json();
-    var reply = (data.content && data.content[0] && data.content[0].text) ? data.content[0].text : 'エラーが発生しました。';
+    var reply = (extractAiText(data) || 'エラーが発生しました。');
 
     if (reply.includes('UPDATE_RULES:')) {
       var updateMatch = reply.match(/UPDATE_RULES:(\{[^}]*\})/);
@@ -7062,6 +7071,17 @@ function clearPeriodSettings() {
   showToast('🧹 学習期間の設定をクリアしました', 2000);
 }
 
+// ===== AI応答からテキストを取り出す共通関数 =====
+// Sonnet 5.5は思考(thinking)ブロックが content の先頭に入ることがあるため、
+// content[0] ではなく type==='text' のブロックをすべて連結して返す
+function extractAiText(data) {
+  if (!data || !Array.isArray(data.content)) return '';
+  return data.content
+    .filter(b => b && b.type === 'text' && typeof b.text === 'string')
+    .map(b => b.text)
+    .join('\n');
+}
+
 // ===== 課題学習モーダル =====
 let kadaiPendingCards = []; // 確定前の分配結果
 
@@ -7073,6 +7093,10 @@ function openKadaiModal() {
   document.getElementById('kadaiDueDate').value = fmt(due);
   document.getElementById('kadaiShortName').value = '';
   document.getElementById('kadaiStartPage').value = '';
+  document.getElementById('kadaiSkipPages').value = '';
+  document.getElementById('kadaiSkipOption').style.display = 'none';
+  document.getElementById('kadaiSkipToggle').textContent = '▶ やらないページあり（任意）';
+  document.getElementById('kadaiSkipInfo').textContent = '';
   document.getElementById('kadaiStep1').style.display = '';
   document.getElementById('kadaiStep2').style.display = 'none';
   document.getElementById('kadaiError').textContent = '';
@@ -7703,11 +7727,11 @@ async function runJukuPropose() {
     const res = await fetch('https://kota-ai-proxy.nacchukkim.workers.dev', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: 3500, messages: [{ role:'user', content: prompt }] })
+      body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 7000, messages: [{ role:'user', content: prompt }] })
     });
     const data = await res.json();
     console.log('[jukuBreakPlan] API応答:', data);
-    const replyText = (data.content?.[0]?.text) || '';
+    const replyText = extractAiText(data);
 
     // JSONパース（純配列 or コードブロック両対応）
     let tempCards = [];
@@ -7928,6 +7952,69 @@ function initJukuResize() {
   document.addEventListener('mouseup', onUp);
   document.addEventListener('touchend', onUp);
 }
+// ===== やらないページ =====
+function toggleKadaiSkipOption() {
+  const el = document.getElementById('kadaiSkipOption');
+  const btn = document.getElementById('kadaiSkipToggle');
+  const open = el.style.display !== 'none';
+  el.style.display = open ? 'none' : '';
+  btn.textContent = (open ? '▶' : '▼') + ' やらないページあり（任意）';
+}
+// 入力文字列 → { pages:[昇順の重複なしページ番号], invalid:[解釈できなかった語], outOfRange:[範囲外のページ] }
+function parseKadaiSkipPages(str, rangeStart, rangeEnd) {
+  const norm = (str || '')
+    .replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+    .replace(/[、，，\s]+/g, ',')
+    .replace(/[〜～~－―ー−–—]/g, '-');
+  const set = new Set(), invalid = [], outOfRange = [];
+  norm.split(',').filter(Boolean).forEach(tok => {
+    const m = tok.match(/^(\d+)(?:-(\d+))?$/);
+    if (!m) { invalid.push(tok); return; }
+    let a = parseInt(m[1]), b = m[2] ? parseInt(m[2]) : a;
+    if (a > b) { const t = a; a = b; b = t; }
+    for (let pg = a; pg <= b; pg++) {
+      if (pg < rangeStart || pg > rangeEnd) { outOfRange.push(pg); continue; }
+      set.add(pg);
+    }
+  });
+  return { pages: Array.from(set).sort((x, y) => x - y), invalid, outOfRange };
+}
+function updateKadaiSkipInfo() {
+  const info = document.getElementById('kadaiSkipInfo');
+  if (!info) return;
+  const str = document.getElementById('kadaiSkipPages').value.trim();
+  if (!str) { info.style.color = '#534AB7'; info.textContent = ''; return; }
+  const total = parseInt(document.getElementById('kadaiPages').value);
+  const startPg = parseInt(document.getElementById('kadaiStartPage').value) || 1;
+  if (!total || total < 1) { info.style.color = '#888'; info.textContent = '先に総ページ数を入力してください'; return; }
+  const r = parseKadaiSkipPages(str, startPg, startPg + total - 1);
+  if (r.invalid.length) { info.style.color = '#e24b4a'; info.textContent = '読み取れない入力: ' + r.invalid.join(' , '); return; }
+  let msg = 'やらない ' + r.pages.length + 'ページ → 実質 ' + (total - r.pages.length) + 'ページ（全' + total + 'ページ中）';
+  if (r.outOfRange.length) msg += '\n※本の範囲外のページ ' + r.outOfRange.length + '件は無視します';
+  info.style.color = '#534AB7';
+  info.style.whiteSpace = 'pre-line';
+  info.textContent = msg;
+}
+// 実質ページの連番(1始まり)の範囲 "a-b" → 実ページ番号の範囲文字列（例 "10-11,16-20"）
+function kadaiVirtualToActual(rangeStr, actualPages) {
+  const m = String(rangeStr).trim().match(/^(\d+)(?:\s*-\s*(\d+))?$/);
+  if (!m) return rangeStr;
+  let a = parseInt(m[1]), b = m[2] ? parseInt(m[2]) : a;
+  if (a > b) { const t = a; a = b; b = t; }
+  a = Math.max(1, a); b = Math.min(actualPages.length, b);
+  if (a > b) return rangeStr;
+  const segs = [];
+  let segStart = actualPages[a - 1], prev = segStart;
+  for (let i = a; i < b; i++) {
+    const cur = actualPages[i];
+    if (cur === prev + 1) { prev = cur; continue; }
+    segs.push(segStart === prev ? '' + segStart : segStart + '-' + prev);
+    segStart = cur; prev = cur;
+  }
+  segs.push(segStart === prev ? '' + segStart : segStart + '-' + prev);
+  return segs.join(',');
+}
+
 function toggleKadaiStep2Option() {
   const el = document.getElementById('kadaiStep2Option');
   const btn = document.getElementById('kadaiStep2Toggle');
@@ -8083,6 +8170,20 @@ async function runKadaiDistribute() {
   if (totalDays < 2)             { errEl.textContent = '期間が短すぎます（最低2日）'; return; }
   errEl.textContent = '';
 
+  // やらないページを除いた実質ページ数を計算
+  const lastPage = startPage + pages - 1;
+  const skipRes = parseKadaiSkipPages(document.getElementById('kadaiSkipPages').value, startPage, lastPage);
+  if (skipRes.invalid.length) { errEl.textContent = '「やらないページ」の入力を読み取れません: ' + skipRes.invalid.join(' , '); return; }
+  const skipPagesList = skipRes.pages;
+  const hasSkip = skipPagesList.length > 0;
+  const actualPagesList = [];
+  for (let pg = startPage; pg <= lastPage; pg++) if (!skipPagesList.includes(pg)) actualPagesList.push(pg);
+  const effPages = actualPagesList.length;
+  if (effPages < 1) { errEl.textContent = '全ページが「やらないページ」になっています'; return; }
+  // AIには連番(1〜effPages)で分配させ、あとで実ページ番号に変換する
+  const vStart = hasSkip ? 1 : startPage;
+  const vEnd   = vStart + effPages - 1;
+
   // ボタンをローディング状態に
   const btn = document.getElementById('kadaiRunBtn');
   btn.disabled = true; btn.textContent = 'スケジュール確認中…';
@@ -8236,8 +8337,9 @@ async function runKadaiDistribute() {
       '【課題情報】\n' +
       '科目: ' + subject + '\n' +
       '課題本名: ' + bookName + '\n' +
-      '総ページ: ' + pages + 'ページ\n' +
-      '開始ページ: ' + startPage + '（最終ページ: ' + (startPage + pages - 1) + '）\n' +
+      '総ページ: ' + effPages + 'ページ' + (hasSkip ? '（本の全' + pages + 'ページのうち、やらないページ' + skipPagesList.length + 'ページを除外済みの「実際に取り組むページ数」）' : '') + '\n' +
+      (hasSkip ? '・ページ番号は、除外後の実質ページに振り直した連番（1〜' + effPages + '）で扱うこと。実際の本のページ番号への変換はシステム側で行うので、AIは連番のまま出力すること。\n' : '') +
+      '開始ページ: ' + vStart + '（最終ページ: ' + vEnd + '）\n' +
       '開始日: ' + startStr + '\n' +
       '提出日: ' + dueStr + '（この日の前日までに完了すること）\n' +
       timeInfo +
@@ -8255,7 +8357,7 @@ async function runKadaiDistribute() {
       summerNote +
       '\n【分配ルール】\n' +
       '・総ページ数を必ず全部配分すること。ページを意図的に減らしてはいけない。\n' +
-      '・pagesフィールドは「開始ページ-終了ページ」形式で、開始ページ' + startPage + 'から始めて最終ページ' + (startPage + pages - 1) + 'で終わること。\n' +
+      '・pagesフィールドは「開始ページ-終了ページ」形式で、開始ページ' + vStart + 'から始めて最終ページ' + vEnd + 'で終わること。\n' +
       '・目標完了日は提出日の2日前とする。バッファは最大2日分のみ。それ以上空けてはいけない。\n' +
       '・分配期間は最大限使いきること。早く終わらせすぎず、期間全体に均等に分散させる。\n' +
       '・スケジュールを見て既存タスクが多い日は少なめ、余裕のある日は多めに配分する。\n' +
@@ -8280,13 +8382,13 @@ async function runKadaiDistribute() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-6',
-        max_tokens: 4000,
+        model: 'claude-sonnet-5-5',
+        max_tokens: 8000,
         messages: [{ role: 'user', content: prompt }]
       })
     });
     const data = await res.json();
-    const replyText = (data.content && data.content[0] && data.content[0].text) ? data.content[0].text : '';
+    const replyText = extractAiText(data);
     console.log('[kadai] API応答:', data);
     console.log('[kadai] stop_reason:', data.stop_reason, 'replyText length:', replyText.length);
     console.log('[kadai] replyText:', replyText.slice(0, 500));
@@ -8329,6 +8431,10 @@ async function runKadaiDistribute() {
       }
       filteredCards.push(c);
     }
+    // やらないページがある場合、連番 → 実ページ番号（飛び番）に変換
+    if (hasSkip) {
+      filteredCards.forEach(c => { if (c.pages) c.pages = kadaiVirtualToActual(c.pages, actualPagesList); });
+    }
     kadaiPendingCards = filteredCards.map(c => ({
       date: c.date, slot: c.slot, pages: c.pages,
       subject, bookName, shortName, note: 'p.' + c.pages
@@ -8336,8 +8442,9 @@ async function runKadaiDistribute() {
 
     const SLOT_JP = { pm:'午後', night:'夜', am:'午前' };
     const previewMsg = document.getElementById('kadaiPreviewMsg');
-    previewMsg.innerHTML = '<strong>' + bookName + '（' + pages + 'P）</strong>を ' +
+    previewMsg.innerHTML = '<strong>' + bookName + '（' + (hasSkip ? effPages + 'P／全' + pages + 'P中' : pages + 'P') + '）</strong>を ' +
       parsed.cards.length + ' 回に分けて配置します。<br>' +
+      (hasSkip ? '<span style="color:#534AB7">やらないページ：' + skipPagesList.length + 'P（' + skipPagesList.reduce((acc, pg) => { const l = acc[acc.length-1]; if (l && pg === l[1] + 1) l[1] = pg; else acc.push([pg, pg]); return acc; }, []).map(r => r[0] === r[1] ? r[0] : r[0] + '-' + r[1]).join(', ') + '）を除外して計算</span><br>' : '') +
       '<span style="color:#888">' + (parsed.summary || '') + '</span>';
 
     const listEl = document.getElementById('kadaiPreviewList');
@@ -8690,14 +8797,14 @@ ${modePrompt}
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-6',
-        max_tokens: 8000,
+        model: 'claude-sonnet-5-5',
+        max_tokens: 12000,
         messages: [{ role: 'user', content: imageContent }]
       })
     });
     if (bar) bar.style.width = '90%';
 
-    // res.json()で受け取りdata.content[0].textを使う方式（他のAIフェッチと共通の最新ルールに統一）
+    // res.json()で受け取り、type==='text'のブロックを使う方式（extractAiTextと同じ考え方）
     const data = await res.json();
     console.log('[imgImport] API応答:', data);
 
@@ -9253,14 +9360,14 @@ JSON配列のみ返してください（説明文・コードブロック不要�
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-6',
-        max_tokens: 3500,
+        model: 'claude-sonnet-5-5',
+        max_tokens: 7000,
         messages: [{ role: 'user', content: prompt }]
       })
     });
     const data = await res.json();
     console.log('[gnorevPlan] API応答:', data);
-    const text = data.content && data.content[0] ? data.content[0].text : '';
+    const text = extractAiText(data);
 
     // JSONパース
     const jsonMatch = text.match(/\[[\s\S]*\]/);
