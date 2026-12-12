@@ -1147,6 +1147,15 @@ body.multi-select-mode .undo-btn{
             <input type="number" id="kadaiStartPage" oninput="updateKadaiSkipInfo()" placeholder="例：4" min="1" style="width:100%;border:1.5px solid #ddd;border-radius:8px;padding:10px 12px;font-size:16px;font-family:inherit;">
           </div>
         </div>
+        <div style="margin-top:2px;margin-bottom:14px;">
+          <button onclick="toggleKadaiSkipOption()" id="kadaiSkipToggle" style="background:none;border:none;color:#534AB7;font-size:13px;font-weight:700;cursor:pointer;padding:0;font-family:inherit;">▶ やらないページあり（任意）</button>
+          <div id="kadaiSkipOption" style="display:none;margin-top:10px;background:#EDEAF9;border-radius:8px;padding:12px;border:1.5px solid #AFA9EC;">
+            <div style="font-size:12px;color:#666;margin-bottom:8px;line-height:1.6;">「ここはやらなくていい」と言われたページを入力してください。<br>それらを除いた実質ページ数で計算して分配します。</div>
+            <input type="text" id="kadaiSkipPages" oninput="updateKadaiSkipInfo()" placeholder="例：12-15, 30, 45-47" inputmode="text" style="width:100%;border:1.5px solid #AFA9EC;border-radius:8px;padding:10px 12px;font-size:16px;font-family:inherit;background:white;">
+            <div style="font-size:11px;color:#888;margin-top:6px;">カンマ区切りで、範囲は「12-15」のように入力（全角でもOK）</div>
+            <div id="kadaiSkipInfo" style="font-size:12px;color:#534AB7;font-weight:700;margin-top:6px;min-height:16px;"></div>
+          </div>
+        </div>
         <div style="display:flex;gap:10px;">
           <div class="field" style="flex:1;">
             <label>開始日</label>
@@ -1199,15 +1208,6 @@ body.multi-select-mode .undo-btn{
             <div style="font-size:12px;color:#666;margin-bottom:8px;">旅行・試合など1日スロットが使えない日をタップして選択してください。</div>
             <div id="kadaiBlockedCal" style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;"></div>
             <div style="font-size:11px;color:#888;margin-top:8px;">選択した日：<span id="kadaiBlockedCount" style="font-weight:700;color:#534AB7;">0日</span></div>
-          </div>
-        </div>
-        <div style="margin-top:8px;">
-          <button onclick="toggleKadaiSkipOption()" id="kadaiSkipToggle" style="background:none;border:none;color:#534AB7;font-size:13px;font-weight:700;cursor:pointer;padding:0;font-family:inherit;">▶ やらないページあり（任意）</button>
-          <div id="kadaiSkipOption" style="display:none;margin-top:10px;background:#EDEAF9;border-radius:8px;padding:12px;border:1.5px solid #AFA9EC;">
-            <div style="font-size:12px;color:#666;margin-bottom:8px;line-height:1.6;">「ここはやらなくていい」と言われたページを入力してください。<br>それらを除いた実質ページ数で計算して分配します。</div>
-            <input type="text" id="kadaiSkipPages" oninput="updateKadaiSkipInfo()" placeholder="例：12-15, 30, 45-47" inputmode="text" style="width:100%;border:1.5px solid #AFA9EC;border-radius:8px;padding:10px 12px;font-size:16px;font-family:inherit;background:white;">
-            <div style="font-size:11px;color:#888;margin-top:6px;">カンマ区切りで、範囲は「12-15」のように入力（全角でもOK）</div>
-            <div id="kadaiSkipInfo" style="font-size:12px;color:#534AB7;font-weight:700;margin-top:6px;min-height:16px;"></div>
           </div>
         </div>
         <div style="margin-top:8px;">
