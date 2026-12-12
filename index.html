@@ -1256,8 +1256,8 @@ body.multi-select-mode .undo-btn{
         <div id="kadaiPreviewList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px;"></div>
         <div id="kadaiRefineBox" style="margin-bottom:14px;background:#EDEAF9;border:1.5px solid #AFA9EC;border-radius:10px;padding:10px 12px;">
           <div style="font-size:13px;font-weight:700;color:#534AB7;margin-bottom:6px;">💬 AIに相談して調整</div>
-          <div style="font-size:12px;color:#666;margin-bottom:8px;line-height:1.6;">「この日じゃなくてこっちにしたい」など、変えたいことを入力してください。他のカードはできるだけそのままにして、直します。</div>
-          <textarea id="kadaiRefineInput" rows="2" placeholder="例：12/17は避けたい／12/19の分を12/20に移して／夜より午後を増やして" style="width:100%;border:1.5px solid #AFA9EC;border-radius:8px;padding:8px 10px;font-size:15px;font-family:inherit;background:white;resize:vertical;"></textarea>
+          <div style="font-size:12px;color:#666;margin-bottom:8px;line-height:1.6;">「この日じゃなくてこっちにしたい」など、変えたいことを入力してください。あなたの指定を優先して直します（日付とスロットも書くと確実です）。</div>
+          <textarea id="kadaiRefineInput" rows="2" placeholder="例：12/16の分を12/17の夜にして／12/25にも入れて／12/19は避けたい" style="width:100%;border:1.5px solid #AFA9EC;border-radius:8px;padding:8px 10px;font-size:15px;font-family:inherit;background:white;resize:vertical;"></textarea>
           <div id="kadaiRefineLog" style="font-size:11px;color:#888;margin-top:6px;line-height:1.6;white-space:pre-line;"></div>
           <div id="kadaiRefineErr" style="color:#e24b4a;font-size:12px;min-height:16px;margin-top:4px;"></div>
           <button id="kadaiRefineBtn" onclick="kadaiRefine()" style="width:100%;background:#534AB7;border:none;color:white;border-radius:9999px;padding:9px;font-size:14px;font-weight:700;cursor:pointer;font-family:inherit;margin-top:4px;">この内容で調整する ✨</button>
@@ -8246,12 +8246,17 @@ async function kadaiRefine() {
       cards: ctx.workCards.map(c => ({ date: c.date, slot: c.slot, pages: c.pages, note: c.note || '' }))
     });
     const followUp =
-      '上の分配結果（あなたが出力したJSON）に対して、変更の要望があります。\n\n' +
-      '【変更の要望（すべて守ること）】\n' + instructions.map((t, i) => (i + 1) + '. ' + t).join('\n') + '\n\n' +
-      '【守ること】\n' +
+      '上の分配結果（あなたが出力したJSON）に対して、保護者（ユーザー）から変更の要望があります。\n\n' +
+      '【変更の要望（すべて実行すること）】\n' + instructions.map((t, i) => (i + 1) + '. ' + t).join('\n') + '\n\n' +
+      '【最優先ルール：ユーザーの要望は必ず実行する】\n' +
+      '・ユーザーが日付・スロットを指定した変更は、最初に示した「スロットルール」「夜は90分以内」「既存タスクとの兼ね合い」「提出日の前日までに完了」「バッファ」などの通常ルールより優先して、そのまま実行すること。ルール上の理由で断ったり、要望を無視したり、カードを動かさずに維持したりしてはいけない（ユーザーは通常ルールを承知のうえで頼んでいる）。\n' +
+      '・スロットの指定がない場合は、その日で最も無理が少ないスロット（午後／夜／午前）を自分で選んで必ず配置すること。「使えない」を理由に配置しないのは不可。\n' +
+      '・「25日にも入れて」のように日を増やす要望は、他の日のカードのページを減らしてその日に回し、全体のページ数が合うように調整すること。\n' +
+      '・実行にあたって気になる点（夜が90分を超える、提出日当日である、など）がある場合は、実行したうえで、summaryに「注意：〜」として一言添えるだけにすること。\n' +
+      '・例外：終日外出日（【終日外出・課題配置禁止】の日）だけは配置不可。要望がその日の場合のみ、配置せずsummaryで理由を説明すること。\n\n' +
+      '【その他のルール】\n' +
       '・要望に関係するカードだけを変更し、他のカードはできるだけそのまま維持する。\n' +
       '・総ページ（連番）は全部配分する。抜け・重複は不可。日付順に並べたとき、pagesの連番が昇順になるように振り直すこと。\n' +
-      '・最初に示したスロットルール・終日外出日・講習日・塾がない期間などのルールは、すべて守ること。要望がルールに反する場合は、守れる範囲でもっとも近い案にして、summaryにその旨を書くこと。\n' +
       '・summaryには、今回どこをどう変えたかを1〜2行で書くこと。\n' +
       '【出力形式・最重要】出力の1文字目は「{」。説明文・コードブロックは書かず、最初と同じJSON形式のみで返す。';
     const res = await fetch('https://kota-ai-proxy.nacchukkim.workers.dev', {
