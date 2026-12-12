@@ -1203,6 +1203,23 @@ body.multi-select-mode .undo-btn{
           </div>
         </div>
         <div style="margin-top:8px;">
+          <button onclick="toggleKadaiJukuOffOption()" id="kadaiJukuOffToggle" style="background:none;border:none;color:#534AB7;font-size:13px;font-weight:700;cursor:pointer;padding:0;font-family:inherit;">▶ 塾がない期間あり（任意）</button>
+          <div id="kadaiJukuOffOption" style="display:none;margin-top:10px;background:#EDEAF9;border-radius:8px;padding:12px;border:1.5px solid #AFA9EC;">
+            <div style="font-size:12px;color:#666;margin-bottom:8px;line-height:1.6;">通常の塾（月・水の夜）がない期間を入力してください。<br>この期間は、月・水も火曜と同じように午後・夜を課題に使えるものとして計算します。</div>
+            <div style="display:flex;gap:8px;align-items:center;">
+              <div style="flex:1;">
+                <label style="font-size:11px;color:#666;font-weight:700;display:block;margin-bottom:3px;">塾なし 開始日</label>
+                <input type="date" id="kadaiJukuOffStart" style="width:100%;border:1.5px solid #AFA9EC;border-radius:8px;padding:7px 10px;font-size:15px;font-family:inherit;background:white;">
+              </div>
+              <div style="padding-top:18px;color:#888;font-weight:700;">〜</div>
+              <div style="flex:1;">
+                <label style="font-size:11px;color:#666;font-weight:700;display:block;margin-bottom:3px;">塾なし 終了日</label>
+                <input type="date" id="kadaiJukuOffEnd" style="width:100%;border:1.5px solid #AFA9EC;border-radius:8px;padding:7px 10px;font-size:15px;font-family:inherit;background:white;">
+              </div>
+            </div>
+          </div>
+        </div>
+        <div style="margin-top:8px;">
           <button onclick="toggleKadaiBlockedOption()" id="kadaiBlockedToggle" style="background:none;border:none;color:#534AB7;font-size:13px;font-weight:700;cursor:pointer;padding:0;font-family:inherit;">▶ 終日外出日あり（任意）</button>
           <div id="kadaiBlockedOption" style="display:none;margin-top:10px;background:#EDEAF9;border-radius:8px;padding:12px;border:1.5px solid #AFA9EC;">
             <div style="font-size:12px;color:#666;margin-bottom:8px;">旅行・試合など1日スロットが使えない日をタップして選択してください。</div>
@@ -1976,8 +1993,17 @@ function getPeriodSettings() {
     vacationStart: (ps && ps.vacationStart) || '',
     vacationEnd: (ps && ps.vacationEnd) || '',
     blockedDays: (ps && ps.blockedDays) || [],
+    jukuOffStart: (ps && ps.jukuOffStart) || '',
+    jukuOffEnd: (ps && ps.jukuOffEnd) || '',
     label: (ps && ps.label) || ''
   };
+}
+// 指定日(Dateオブジェクト)が「塾がない期間」中か（通常の塾＝月・水の夜がない期間）
+function isDateInJukuOffPeriod(dt) {
+  const ps = getPeriodSettings();
+  if (!ps.jukuOffStart || !ps.jukuOffEnd) return false;
+  const k = localYMD(dt);
+  return k >= ps.jukuOffStart && k <= ps.jukuOffEnd;
 }
 // 指定日(Dateオブジェクト)が現在の共通設定で「長期休暇期間」中か
 function isDateInVacationPeriod(dt) {
@@ -6190,9 +6216,14 @@ async function runBalanceCheck() {
     // さらに、学習期間の設定が未入力でも救済できるよう、スケジュール中に「夏期講習/冬期講習/春期講習」の
     // カードが実際にある場合もフォールバックとして同様に扱う。
     const seasonLectureKeywordFound = /夏期講習|冬期講習|春期講習/.test(scheduleSummary);
-    const noJukuAssumed = vacDaysInWeek.length > 0 || weekDates3.some(d => isDateLectureDay(d)) || seasonLectureKeywordFound;
+    const jukuOffDaysInWeek = weekDates3.filter(d => isDateInJukuOffPeriod(d));
+    if (jukuOffDaysInWeek.length > 0) {
+      prompt += '【塾がない期間】' + ps.jukuOffStart + '〜' + ps.jukuOffEnd + 'は通常の塾（月夜・水夜）がない期間。\n';
+      prompt += '・この期間中の月・水は、上記【スロットルール（共通）】の月=朝のみ／水=〜16:00の制限を適用せず、火曜と同じく午後・夜にカードがあっても問題なし。\n\n';
+    }
+    const noJukuAssumed = vacDaysInWeek.length > 0 || jukuOffDaysInWeek.length > 0 || weekDates3.some(d => isDateLectureDay(d)) || seasonLectureKeywordFound;
     if (noJukuAssumed) {
-      prompt += '【塾がない週の扱い】この週は登録済みの長期休暇期間に含まれるため、通常の塾（月夜・水夜）は行われない前提。\n';
+      prompt += '【塾がない週の扱い】この週は登録済みの長期休暇期間・講習期間・塾がない期間のいずれかに含まれるため、通常の塾（月夜・水夜）は行われない前提。\n';
       prompt += '・「計算マスタ」「Nテキスト」「N家庭学習」「T確認テスト」はいずれも通常の塾がある週の通常授業内容。この週は塾がない前提のため、これらが未配置でもルール違反・入れ忘れとして指摘しないこと。\n';
       prompt += '・理科の基礎力テストは塾の有無に関係なく「できれば週2回」が理想。ただし必須ではなく、できていなくても無理に指摘しなくてよい。\n';
       prompt += '\n';
@@ -7040,12 +7071,16 @@ function savePeriodSettings() {
     return;
   }
   takeSnapshot('学習期間の設定を変更');
+  const _psPrev = getPeriodSettings();
   localOverrides.periodSettings = {
+    lectureDays: Array.from(periodLectureDays).sort(),
     lectureStart: document.getElementById('periodLectureStart').value || '08:45',
     lectureEnd: document.getElementById('periodLectureEnd').value || '12:30',
     vacationStart: vacStart,
     vacationEnd: vacEnd,
-    blockedDays: Array.from(periodBlockedDays).sort()
+    blockedDays: Array.from(periodBlockedDays).sort(),
+    jukuOffStart: _psPrev.jukuOffStart,
+    jukuOffEnd: _psPrev.jukuOffEnd
   };
   saveLocal();
   closePeriodSettingsModal();
@@ -7055,7 +7090,7 @@ function savePeriodSettings() {
 function clearPeriodSettings() {
   if (!confirm('登録済みの講習期間・長期休暇期間・終日外出日をすべてクリアします。よろしいですか？')) return;
   takeSnapshot('学習期間の設定をクリア');
-  localOverrides.periodSettings = { lectureDays:[], lectureStart:'08:45', lectureEnd:'12:30', vacationStart:'', vacationEnd:'', blockedDays:[] };
+  localOverrides.periodSettings = { lectureDays:[], lectureStart:'08:45', lectureEnd:'12:30', vacationStart:'', vacationEnd:'', blockedDays:[], jukuOffStart:'', jukuOffEnd:'' };
   saveLocal();
   periodLectureDays = new Set();
   periodBlockedDays = new Set();
@@ -7116,6 +7151,12 @@ function openKadaiModal() {
   document.getElementById('kadaiVacationToggle').textContent = (hasVac ? '▼' : '▶') + ' 長期休暇期間あり（任意）';
   document.getElementById('kadaiVacationStart').value = ps.vacationStart || '';
   document.getElementById('kadaiVacationEnd').value   = ps.vacationEnd || '';
+
+  const hasJukuOffPre = !!(ps.jukuOffStart && ps.jukuOffEnd && ps.jukuOffEnd >= fmt(today));
+  document.getElementById('kadaiJukuOffOption').style.display = hasJukuOffPre ? '' : 'none';
+  document.getElementById('kadaiJukuOffToggle').textContent = (hasJukuOffPre ? '▼' : '▶') + ' 塾がない期間あり（任意）';
+  document.getElementById('kadaiJukuOffStart').value = hasJukuOffPre ? ps.jukuOffStart : '';
+  document.getElementById('kadaiJukuOffEnd').value   = hasJukuOffPre ? ps.jukuOffEnd : '';
 
   kadaiBlockedDays = new Set((ps.blockedDays||[]).filter(k => k >= fmt(today) && k <= fmt(due)));
   document.getElementById('kadaiBlockedOption').style.display = kadaiBlockedDays.size > 0 ? '' : 'none';
@@ -7953,6 +7994,13 @@ function initJukuResize() {
   document.addEventListener('touchend', onUp);
 }
 // ===== やらないページ =====
+function toggleKadaiJukuOffOption() {
+  const el = document.getElementById('kadaiJukuOffOption');
+  const btn = document.getElementById('kadaiJukuOffToggle');
+  const open = el.style.display !== 'none';
+  el.style.display = open ? 'none' : '';
+  btn.textContent = (open ? '▶' : '▼') + ' 塾がない期間あり（任意）';
+}
 function toggleKadaiSkipOption() {
   const el = document.getElementById('kadaiSkipOption');
   const btn = document.getElementById('kadaiSkipToggle');
@@ -8184,6 +8232,13 @@ async function runKadaiDistribute() {
   const vStart = hasSkip ? 1 : startPage;
   const vEnd   = vStart + effPages - 1;
 
+  // 塾がない期間
+  const jukuOffStartStr = document.getElementById('kadaiJukuOffStart').value;
+  const jukuOffEndStr   = document.getElementById('kadaiJukuOffEnd').value;
+  if ((jukuOffStartStr && !jukuOffEndStr) || (!jukuOffStartStr && jukuOffEndStr)) { errEl.textContent = '塾がない期間は開始日・終了日の両方を入力してください'; return; }
+  if (jukuOffStartStr && jukuOffEndStr && jukuOffEndStr < jukuOffStartStr) { errEl.textContent = '塾がない期間の終了日は開始日より後にしてください'; return; }
+  const hasJukuOff = !!(jukuOffStartStr && jukuOffEndStr);
+
   // ボタンをローディング状態に
   const btn = document.getElementById('kadaiRunBtn');
   btn.disabled = true; btn.textContent = 'スケジュール確認中…';
@@ -8225,7 +8280,9 @@ async function runKadaiDistribute() {
         lectureEnd: document.getElementById('kadaiLectureEnd').value || ps.lectureEnd,
         vacationStart: hasVacation ? vacStartStr2 : ps.vacationStart,
         vacationEnd: hasVacation ? vacEndStr2 : ps.vacationEnd,
-        blockedDays: Array.from(mergedBlocked).sort()
+        blockedDays: Array.from(mergedBlocked).sort(),
+        jukuOffStart: hasJukuOff ? jukuOffStartStr : ps.jukuOffStart,
+        jukuOffEnd: hasJukuOff ? jukuOffEndStr : ps.jukuOffEnd
       };
       saveLocal();
     }
@@ -8245,7 +8302,8 @@ async function runKadaiDistribute() {
           continue;
         }
         const isInVacation = hasVacation && dt >= vacStart && dt <= vacEnd;
-        const vacationLabel = hasVacation ? (isInVacation ? '【長期休暇中】' : '【通常学校あり・amは使えない】') : '';
+        const isJukuOffDay = hasJukuOff && dtKey >= jukuOffStartStr && dtKey <= jukuOffEndStr;
+        const vacationLabel = (hasVacation ? (isInVacation ? '【長期休暇中】' : '【通常学校あり・amは使えない】') : '') + (isJukuOffDay ? '【塾なし・月水も午後夜OK】' : '');
         const dayTasks = wkTasks.filter(t => t._dayIdx === d);
         if (dayTasks.length > 0) {
           scheduleTxt += dateLabel + vacationLabel + ': ' + dayTasks.map(t => (SLOT_LABELS2[t.slot]||t.slot) + '/' + t.subject + ':' + t.unit_name + (t.study_time ? '(' + t.study_time + '分)' : '')).join(' | ') + '\n';
@@ -8346,15 +8404,22 @@ async function runKadaiDistribute() {
       '\n【スロットルール（厳守）】\n' +
       '朝(morning)=漢字・基礎力テスト専用。課題本は入れない。\n' +
       '平日午前(am)=不可。\n' +
-      '月=朝のみ（夜は学校の宿題のみ可・塾あり）。課題本は月に入れない。\n' +
+      '月=朝のみ（夜は学校の宿題のみ可・塾あり）。課題本は月に入れない。（※【塾がない期間】は例外・下記参照）\n' +
       '火=朝・午後・夜が使える。\n' +
-      '水=朝・午後（〜16:00）のみ。夜は塾あり。課題本は水夜に入れない。\n' +
+      '水=朝・午後（〜16:00）のみ。夜は塾あり。課題本は水夜に入れない。（※【塾がない期間】は例外・下記参照）\n' +
       '木=朝・夜（午後はプロタゴ）。\n' +
       '金=朝・午後・夜。\n' +
       '土=朝・午前(am)・午後・夜。\n' +
       '日=朝・午前(am)・午後・夜。\n' +
       '夜は90分以内（既存タスクと合わせて）。\n' +
       summerNote +
+      (hasJukuOff
+        ? '\n【塾がない期間（絶対厳守・上記の月・水のルールより優先）】\n' +
+          '・' + jukuOffStartStr + '〜' + jukuOffEndStr + ' は通常の塾（月夜・水夜）がない。\n' +
+          '・この期間内の月曜・水曜は、火曜と同じ扱いにする（朝・午後・夜が使える）。塾の時間も勉強にあてられる。「月に入れない」「水夜に入れない」は、この期間には適用しない。\n' +
+          '・この期間の月・水にも課題を積極的に配分し、その分、塾がある期間や他の日の負担を軽くしてよい。夜は90分以内。\n' +
+          '・この期間外の月・水は、通常どおり上記のルールに従う。\n'
+        : '') +
       '\n【分配ルール】\n' +
       '・総ページ数を必ず全部配分すること。ページを意図的に減らしてはいけない。\n' +
       '・pagesフィールドは「開始ページ-終了ページ」形式で、開始ページ' + vStart + 'から始めて最終ページ' + vEnd + 'で終わること。\n' +
@@ -8444,6 +8509,7 @@ async function runKadaiDistribute() {
     const previewMsg = document.getElementById('kadaiPreviewMsg');
     previewMsg.innerHTML = '<strong>' + bookName + '（' + (hasSkip ? effPages + 'P／全' + pages + 'P中' : pages + 'P') + '）</strong>を ' +
       parsed.cards.length + ' 回に分けて配置します。<br>' +
+      (hasJukuOff ? '<span style="color:#534AB7">塾なし期間：' + jukuOffStartStr + '〜' + jukuOffEndStr + '（月・水の午後/夜も使用）を考慮</span><br>' : '') +
       (hasSkip ? '<span style="color:#534AB7">やらないページ：' + skipPagesList.length + 'P（' + skipPagesList.reduce((acc, pg) => { const l = acc[acc.length-1]; if (l && pg === l[1] + 1) l[1] = pg; else acc.push([pg, pg]); return acc; }, []).map(r => r[0] === r[1] ? r[0] : r[0] + '-' + r[1]).join(', ') + '）を除外して計算</span><br>' : '') +
       '<span style="color:#888">' + (parsed.summary || '') + '</span>';
 
